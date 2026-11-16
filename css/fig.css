@@ -1,0 +1,23 @@
+.fig{display:block;width:100%;height:auto}
+.fig .bg{fill:var(--fig-bg,#1b1e24)}
+.fig line{stroke-linecap:round}
+.fig .floor{stroke:#353a44;stroke-width:3}
+.fig .limb{stroke:#ece8e1;stroke-width:7}
+.fig .limb.far{stroke:#7d828c}
+.fig .foot{stroke-width:6}
+.fig .torso{stroke:#ece8e1;stroke-width:10}
+.fig .head{fill:#ece8e1}
+.fig .eqf{fill:#353a44}
+.fig .eqs{stroke:#353a44;stroke-width:5}
+.fig .eqt{stroke:#353a44;stroke-width:8}
+.fig .eqp{fill:#5a606c}
+.fig .eqr{fill:none;stroke:#353a44;stroke-width:5}
+.fig .acc{stroke:#f5a524;stroke-width:6}
+.fig .acc-f{fill:#f5a524}
+.fig .plate{fill:#f5a524}
+.fig .hub{fill:#1b1e24}
+.fig .dbp{fill:#f5a524}
+.fig .pad{fill:#f5a524;opacity:.85}
+.fig .cable{stroke:#9aa0aa;stroke-width:2}
+.fig .lever{stroke:#f5a524;stroke-width:6}
+.fig .handle{stroke:#f5a524;stroke-width:5}
