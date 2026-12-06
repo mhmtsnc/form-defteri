@@ -5,7 +5,9 @@ Kişisel antrenman ve beslenme takip uygulaması (PWA). Sunucu yok, hesap yok; v
 - `index.html`, `css/`, `js/`: uygulama (sade HTML/CSS/JS, kütüphane ve build adımı yok)
 - `js/data.js`: egzersiz kütüphanesi (36 hareket), 4 günlük Üst/Alt program, makro hedefleri, başlangıç besin listesi
 - `js/figures.js`: özgün, kodla çizilen hareketli egzersiz çizimleri (dış görsel yok)
-- `js/store.js`: veri ve hesaplamalar (kilo artışı önerisi, makro döngüsü, tartı ortalaması, ayar önerisi)
+- `js/store.js`: veri ve hesaplamalar (kilo artışı önerisi, makro döngüsü, tartı ortalaması, akıllı harcama tahmini, kiler, haftalık ihtiyaç)
+- `js/plus.js`: Mutfak (haftalık plan, kiler, alışveriş listesi, takvim hatırlatması), barkod okuma (Open Food Facts), haftalık özet
+- `js/foods-base.js`: 176 temel besin, USDA FoodData Central (CC0), karbonhidrat lif hariç
 - `sw.js`, `manifest.webmanifest`, `icons/`: ana ekrana ekleme ve çevrimdışı çalışma
 - `test/e2e.js`: uçtan uca test (Playwright). `python3 -m http.server 8765` ile bu klasörü sunup `node test/e2e.js` çalıştırın.
 

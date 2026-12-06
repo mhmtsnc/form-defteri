@@ -19,7 +19,7 @@
     return {
       v: 1,
       created: dkey(),
-      settings: { sound: true, vibrate: true, wake: true, nextIdx: 0, lastBackup: null },
+      settings: { sound: true, vibrate: true, wake: true, autoDeduct: true, nextIdx: 0, lastBackup: null },
       program: clone(D.PROGRAM),
       customEx: [],
       sessions: [],
@@ -33,7 +33,12 @@
         start: dkey(),
         lastAdjust: null,
         snooze: null,
+        used: {},
+        waist: {},
       },
+      pantry: [],
+      shop: { items: [], day: 6, time: '10:00' },
+      meals: [],
     };
   }
 
@@ -48,6 +53,7 @@
       S = Object.assign(base, d);
       S.settings = Object.assign(defaults().settings, d.settings || {});
       S.nut = Object.assign(defaults().nut, d.nut || {});
+      S.shop = Object.assign(defaults().shop, d.shop || {});
     } catch (e) { S = base; }
     return S;
   }
@@ -110,28 +116,36 @@
     return Number(n).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
 
-  function startWorkout(dayIdx) {
-    const day = S.program.days[dayIdx];
-    if (!day) return null;
-    const items = day.items.map((p) => {
-      const e = ex(p.ex);
-      const tgt = { sets: p.sets, min: p.min, max: p.max, rest: p.rest, note: p.note || '', inc: p.inc != null ? p.inc : e.inc };
-      const sug = suggestion(p.ex, tgt);
-      const last = lastEntry(p.ex);
-      const prev = last ? doneSets(last.item).map((s) => ({ kg: s.kg, reps: s.reps })) : [];
-      const sets = [];
-      for (let i = 0; i < p.sets; i++) {
-        const pv = prev[i] || prev[prev.length - 1];
-        sets.push({ kg: sug && sug.kg != null ? sug.kg : (pv && pv.kg != null ? pv.kg : null), reps: null, done: false });
-      }
-      return { ex: p.ex, tgt, sug, prev, sets };
-    });
-    S.active = { id: uid(), day: day.id, dayIdx, name: day.name, start: new Date().toISOString(), items, rest: null };
+  function buildItem(p) {
+    const e = ex(p.ex);
+    const tgt = { sets: p.sets, min: p.min, max: p.max, rest: p.rest, note: p.note || '', inc: p.inc != null ? p.inc : e.inc };
+    const sug = suggestion(p.ex, tgt);
+    const last = lastEntry(p.ex);
+    const prev = last ? doneSets(last.item).map((s) => ({ kg: s.kg, reps: s.reps })) : [];
+    const sets = [];
+    for (let i = 0; i < p.sets; i++) {
+      const pv = prev[i] || prev[prev.length - 1];
+      sets.push({ kg: sug && sug.kg != null ? sug.kg : (pv && pv.kg != null ? pv.kg : null), reps: null, done: false });
+    }
+    return { ex: p.ex, tgt, sug, prev, sets };
+  }
+  function defaultPlanItem(exId) {
+    const e = ex(exId);
+    if (e.type === 'cardio') return { ex: exId, sets: 1, min: 10, max: 10, rest: 0, note: '' };
+    if (e.type === 'time') return { ex: exId, sets: 3, min: 30, max: 45, rest: 60, note: '' };
+    return { ex: exId, sets: 3, min: 8, max: 12, rest: 90, note: '' };
+  }
+  // dayIdx: program günü; -1: serbest antrenman; opts.items: hazır liste (geçmişten tekrar)
+  function startWorkout(dayIdx, opts) {
+    opts = opts || {};
+    const day = dayIdx >= 0 ? S.program.days[dayIdx] : null;
+    if (dayIdx >= 0 && !day) return null;
+    const plan = opts.items || (day ? day.items : []);
+    S.active = { id: uid(), day: day ? day.id : 'S', dayIdx, name: opts.name || (day ? day.name : 'Serbest antrenman'), start: new Date().toISOString(), items: plan.map(buildItem), rest: null };
     setDayType(dkey(), 'train', true);
     save();
     return S.active;
   }
-
   function finishWorkout() {
     const a = S.active;
     if (!a) return null;
@@ -151,7 +165,7 @@
     const sess = { id: a.id, day: a.day, name: a.name, start: a.start, end: new Date().toISOString(), items, prs };
     S.sessions.push(sess);
     const n = S.program.days.length;
-    if (n) S.settings.nextIdx = (a.dayIdx + 1) % n;
+    if (n && a.dayIdx >= 0) S.settings.nextIdx = (a.dayIdx + 1) % n;
     S.active = null;
     save();
     return sess;
@@ -210,9 +224,29 @@
   }
   function addFoodEntry(k, entry) {
     const d = ensureDay(k);
-    d.items.push(Object.assign({ id: uid(), t: Date.now() }, entry));
-    if (entry.foodId) { const f = S.nut.foods.find((x) => x.id === entry.foodId); if (f) f.used = Date.now(); }
+    const e = Object.assign({ id: uid(), t: Date.now() }, entry);
+    if (entry.foodId) {
+      const f = S.nut.foods.find((x) => x.id === entry.foodId);
+      if (f) f.used = Date.now(); else S.nut.used[entry.foodId] = Date.now();
+      if (S.settings.autoDeduct !== false && entry.g) e.ded = deduct(entry.foodId, entry.g);
+    }
+    d.items.push(e);
     save();
+    return e;
+  }
+  function removeFoodEntry(k, id) {
+    const d = ensureDay(k);
+    const e = d.items.find((x) => x.id === id);
+    if (e && e.ded) e.ded.forEach((x) => { const p = S.pantry.find((q) => q.id === x.pid); if (p) p.qty = round1(p.qty + x.g); });
+    d.items = d.items.filter((x) => x.id !== id);
+    save();
+  }
+  // Kilerden düş: son tüketim tarihi en yakın olandan başlar.
+  function deduct(foodId, g) {
+    const list = S.pantry.filter((p) => p.foodId === foodId && p.qty > 0).sort((a, b) => (a.exp || '9999') < (b.exp || '9999') ? -1 : 1);
+    const out = []; let left = g;
+    for (const p of list) { if (left <= 0) break; const take = Math.min(p.qty, left); p.qty = round1(p.qty - take); left -= take; out.push({ pid: p.id, g: take }); }
+    return out;
   }
   function foodMacros(f, g) { const k = g / 100; return { p: round1(f.p * k), c: round1(f.c * k), f: round1(f.f * k) }; }
   const round1 = (n) => Math.round(n * 10) / 10;
@@ -235,8 +269,16 @@
     const since = n.lastAdjust || n.start;
     if (daysBetween(since, today) < 14) return { state: 'wait', days: 14 - daysBetween(since, today) };
     if (n.snooze && daysBetween(n.snooze, today) < 7) return { state: 'wait', days: 7 - daysBetween(n.snooze, today) };
+    const ad = adaptive();
+    if (ad.ok) {
+      const cur = avgTarget(), want = ad.tdee - (n.profile.deficit || 0);
+      let delta = Math.round((want - cur) / 50) * 50; delta = Math.max(-300, Math.min(300, delta));
+      const base = `Son 14 günde ortalama ${fmt(ad.intake)} kcal yedin, kilon haftada ${fmt(Math.abs(ad.rate), 1)} kg ${ad.rate > 0 ? 'arttı' : 'azaldı'}. Buna göre gerçek günlük harcaman yaklaşık ${fmt(ad.tdee)} kcal.`;
+      if (Math.abs(delta) >= 100) return { state: 'suggest', delta, rate: ad.rate, tdee: ad.tdee, text: `${base} Günde ${fmt(n.profile.deficit)} kcal açık için ortalama hedefi ${delta > 0 ? '+' : ''}${delta} kcal değiştirmeyi öneriyorum (${delta > 0 ? 'karbonhidrata eklenerek' : 'karbonhidrattan düşülerek'}).` };
+      return { state: 'ok', rate: ad.rate, tdee: ad.tdee, text: `${base} Hedeflerin buna uygun, değişiklik gerekmiyor.` };
+    }
     const a = windowAvg(today, 7), b = windowAvg(addDays(today, -7), 7);
-    if (a.n < 4 || b.n < 4) return { state: 'data', need: 'Öneri için son iki haftanın her birinde en az 4 tartı kaydı gerekli.' };
+    if (a.n < 4 || b.n < 4) return { state: 'data', need: 'Öneri için son iki haftanın her birinde en az 4 tartı kaydı gerekli. Öğünlerini de düzenli girersen öneri yediklerine göre daha isabetli olur.' };
     const rate = a.avg - b.avg;
     if (rate > -0.2) return { state: 'suggest', delta: -150, rate, text: `Son hafta ortalama kilon ${fmt(Math.abs(rate), 1)} kg ${rate > 0 ? 'arttı' : 'azaldı'}. Hedef haftada 0,3 ile 0,7 kg kayıp. Günlük kaloriyi 150 kcal azaltmayı öneriyorum (karbonhidrattan 40 g).` };
     if (rate < -1.0) return { state: 'suggest', delta: 150, rate, text: `Son hafta ortalama ${fmt(Math.abs(rate), 1)} kg kaybettin. Bu hızlı; kas kaybını önlemek için günlük kaloriyi 150 kcal artırmayı öneriyorum (karbonhidrata 40 g).` };
@@ -260,10 +302,92 @@
     return { bmr: Math.round(bmr), tdee: Math.round(tdee), avg: Math.round(avg), train: { p, c: ct, f: ft }, rest: { p, c: cr, f: fr } };
   }
 
+
+  // ---------- Besin listesi (kullanıcı + temel liste) ----------
+  const BASE = (window.BASE_FOODS || []).map((r) => ({ id: 'u' + r[7], name: r[0], p: r[1], c: r[2], f: r[3], cat: r[4], unit: r[5], ug: r[6], base: true }));
+  function food(id) { return (S.nut.foods.find((f) => f.id === id)) || BASE.find((f) => f.id === id) || null; }
+  function allFoods() {
+    const names = new Set(S.nut.foods.map((f) => f.name.toLocaleLowerCase('tr')));
+    return S.nut.foods.concat(BASE.filter((b) => !names.has(b.name.toLocaleLowerCase('tr'))));
+  }
+  function foodUsed(f) { return f.used || S.nut.used[f.id] || 0; }
+
+  // ---------- Kiler ve haftalık ihtiyaç ----------
+  function stockOf(foodId) { return S.pantry.filter((p) => p.foodId === foodId).reduce((a, p) => a + (p.qty || 0), 0); }
+  function addPantry(foodId, name, g, exp) {
+    const ex0 = S.pantry.find((p) => p.foodId && p.foodId === foodId && (p.exp || '') === (exp || ''));
+    if (ex0) ex0.qty = round1(ex0.qty + g);
+    else S.pantry.push({ id: uid(), foodId, name, qty: round1(g), min: 0, exp: exp || null });
+    save();
+  }
+  function mealMacros(m) {
+    const t = { p: 0, c: 0, f: 0 };
+    m.items.forEach((it) => { const f = food(it.foodId); if (!f) return; const x = foodMacros(f, it.g); t.p += x.p; t.c += x.c; t.f += x.f; });
+    t.kcal = kcal(t.p, t.c, t.f); return t;
+  }
+  function planWeek() {
+    const need = {}; const t = { p: 0, c: 0, f: 0 };
+    S.meals.forEach((m) => {
+      const n = m.perWeek || 0; if (!n) return;
+      m.items.forEach((it) => { need[it.foodId] = (need[it.foodId] || 0) + it.g * n; });
+      const mm = mealMacros(m); t.p += mm.p * n; t.c += mm.c * n; t.f += mm.f * n;
+    });
+    const day = { p: t.p / 7, c: t.c / 7, f: t.f / 7 }; day.kcal = kcal(day.p, day.c, day.f);
+    const T = S.nut.targets; const tgt = { p: (4 * T.train.p + 3 * T.rest.p) / 7, c: (4 * T.train.c + 3 * T.rest.c) / 7, f: (4 * T.train.f + 3 * T.rest.f) / 7 };
+    tgt.kcal = kcal(tgt.p, tgt.c, tgt.f);
+    return { need, day, tgt };
+  }
+  // Alınacaklar: haftalık plan ihtiyacı + en az stok - mevcut stok
+  function buyList() {
+    const { need } = planWeek();
+    const ids = new Set(Object.keys(need));
+    S.pantry.forEach((p) => { if (p.foodId && p.min > 0) ids.add(p.foodId); });
+    const out = [];
+    ids.forEach((id) => {
+      const f = food(id); if (!f) return;
+      const min = S.pantry.filter((p) => p.foodId === id).reduce((m, p) => Math.max(m, p.min || 0), 0);
+      const stock = stockOf(id);
+      const want = (need[id] || 0) + min - stock;
+      if (want <= 0.5) return;
+      let buy;
+      if (f.pkg) buy = Math.ceil(want / f.pkg) * f.pkg;
+      else if (f.unit && f.ug) buy = Math.ceil(want / f.ug) * f.ug;
+      else buy = Math.ceil(want / 50) * 50;
+      out.push({ foodId: id, name: f.name, need: Math.round(need[id] || 0), stock: Math.round(stock), min, buy: Math.round(buy), cat: f.cat || 'Diğer' });
+    });
+    return out.sort((a, b) => (a.cat + a.name).localeCompare(b.cat + b.name, 'tr'));
+  }
+
+  // ---------- Akıllı harcama tahmini ----------
+  // Son 14 günde yenen ortalama kalori ile tartı eğilimini karşılaştırır (1 kg ≈ 7700 kcal).
+  function adaptive() {
+    const today = dkey();
+    let kc = 0, n = 0;
+    for (let i = 1; i <= 14; i++) { const k = addDays(today, -i); if (dayLog(k).items.length >= 2) { kc += totals(k).kcal; n++; } }
+    if (n < 10) return { ok: false, n };
+    const a = windowAvg(addDays(today, -1), 7), b = windowAvg(addDays(today, -8), 7);
+    if (a.n < 4 || b.n < 4) return { ok: false, n, weights: false };
+    const rate = a.avg - b.avg;
+    const tdee = Math.round(kc / n - (rate / 7) * 7700);
+    return { ok: true, tdee, intake: Math.round(kc / n), rate, n };
+  }
+  function avgTarget() { const T = S.nut.targets; return Math.round((4 * kcal(T.train.p, T.train.c, T.train.f) + 3 * kcal(T.rest.p, T.rest.c, T.rest.f)) / 7); }
+
+  // ---------- Haftalık özet ----------
+  function weekSummary(ws) {
+    const we = addDays(ws, 7);
+    const sess = S.sessions.filter((x) => { const k = dkey(x.start); return k >= ws && k < we; });
+    let kc = 0, p = 0, n = 0;
+    for (let i = 0; i < 7; i++) { const k = addDays(ws, i); if (dayLog(k).items.length) { const t = totals(k); kc += t.kcal; p += t.p; n++; } }
+    const w = windowAvg(addDays(ws, 6), 7);
+    const waists = Object.keys(S.nut.waist).filter((k) => k >= ws && k < we).sort();
+    return { ws, workouts: sess.length, kcal: n ? Math.round(kc / n) : null, p: n ? Math.round(p / n) : null, days: n, w: w.avg, waist: waists.length ? S.nut.waist[waists[waists.length - 1]] : null };
+  }
+
   window.Store = {
     load, save, get S() { return S; }, replaceAll, exportObj, validBackup, defaults,
     uid, dkey, parseKey, addDays, daysBetween, weekStart, kcal, e1rm, fmt, round1,
-    allEx, ex, doneSets, sortedSessions, lastEntry, suggestion, startWorkout, finishWorkout, sessionStats, weekCounts, exHistory,
-    dayLog, ensureDay, dayType, setDayType, target, totals, addFoodEntry, foodMacros, weightAvg, adjustCheck, applyAdjust, calcTargets,
+    allEx, ex, doneSets, sortedSessions, lastEntry, suggestion, startWorkout, buildItem, defaultPlanItem, finishWorkout, sessionStats, weekCounts, exHistory,
+    dayLog, ensureDay, dayType, setDayType, target, totals, addFoodEntry, removeFoodEntry, foodMacros, food, allFoods, foodUsed, stockOf, addPantry, mealMacros, planWeek, buyList, adaptive, avgTarget, weekSummary, windowAvg, weightAvg, adjustCheck, applyAdjust, calcTargets,
   };
 })();
