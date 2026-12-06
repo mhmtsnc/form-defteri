@@ -21,7 +21,7 @@ const ok = (c, m) => { if (!c) throw new Error('BAŞARISIZ: ' + m); console.log(
   console.log('1. Açılış');
   await page.goto(URL);
   await page.waitForSelector('text=Sıradaki antrenman');
-  ok(await page.locator('h2:has-text("A · Üst Vücut 1")').count() === 1, 'Bugün ekranında A günü sırada');
+  ok(await page.locator('.dname:has-text("Üst Vücut 1")').count() === 1, 'Bugün ekranında A günü sırada');
   await shot('01-bugun');
 
   console.log('2. Antrenman: A günü');
@@ -36,6 +36,9 @@ const ok = (c, m) => { if (!c) throw new Error('BAŞARISIZ: ' + m); console.log(
   };
   for (let j = 0; j < 4; j++) await fillSet(0, j, j === 0 ? '60' : null, 8);
   ok(await page.locator('#ex0 .srow.ok').count() === 4, 'Bench 4 set tamam (kilo sonraki setlere taşındı)');
+  ok(/Sıradaki: Barbell Row · Set 1/.test(await page.locator('#rnext').textContent()), 'Dinlenme çubuğu sıradaki seti gösteriyor');
+  await page.waitForSelector('#ex1.open');
+  ok(await page.locator('#ex0 .cnt.ok').count() === 1, 'Bitince hareket kapandı, sıradaki açıldı');
   ok(await page.locator('#wfoot .rest').count() === 1, 'Dinlenme sayacı başladı');
   const t1 = await page.locator('#rt').textContent();
   ok(/^2:[0-9]{2}$/.test(t1.trim()), 'Dinlenme 2:30 civarında: ' + t1);
@@ -44,12 +47,17 @@ const ok = (c, m) => { if (!c) throw new Error('BAŞARISIZ: ' + m); console.log(
   await page.locator('#wfoot [data-r="skip"]').click();
   ok(await page.locator('#wfoot .rest').count() === 0, 'Dinlenme atlandı');
   for (let j = 0; j < 3; j++) await fillSet(1, j, j === 0 ? '50' : null, 7);
+  await page.locator('#ex2 [data-act="open"]').click();
   await fillSet(2, 0, '16', 10);
 
   console.log('3. Antrenman ortasında sayfa yenileme');
   await page.reload();
   await page.waitForSelector('#ex0');
-  ok(await page.locator('#ex0 .srow.ok').count() === 4 && await page.locator('#ex1 .srow.ok').count() === 3, 'Tamamlanan setler yenilemeden sonra duruyor');
+  ok(await page.locator('#ex0 .cnt.ok').count() === 1, 'Biten hareket yenilemeden sonra işaretli');
+  ok((await page.locator('#ex2 .cnt').textContent()).trim() === '1/3', 'Omuz press 1/3 duruyor');
+  ok(await page.locator('#ex1.open').count() === 1 && (await page.locator('#ex1 .cnt').textContent()).trim() === '3/4', 'İlk yarım kalan hareket (row, 3/4) açık geliyor');
+  await page.locator('#ex0 [data-act="open"]').click();
+  ok(await page.locator('#ex0 .srow.ok').count() === 4, 'Bench 4 set yenilemeden sonra duruyor');
   ok(await page.locator('#ex0 .srow[data-s="2"] [data-f="kg"]').inputValue() === '60', 'Girilen kilo duruyor (60)');
   ok(await page.locator('#wfoot .rest').count() === 1, 'Dinlenme sayacı yenilemeden sonra devam ediyor');
 
@@ -75,15 +83,16 @@ const ok = (c, m) => { if (!c) throw new Error('BAŞARISIZ: ' + m); console.log(
   console.log('6. Sıradaki gün ve öneriler');
   await page.goto(URL + '#/bugun');
   await page.waitForSelector('text=Sıradaki antrenman');
-  ok(await page.locator('h2:has-text("B · Alt Vücut 1")').count() === 1, 'Sıradaki antrenman B oldu');
-  await page.locator('.chip[data-i="0"]').click();
+  ok(await page.locator('.dname:has-text("Alt Vücut 1")').count() === 1, 'Sıradaki antrenman B oldu');
+  await page.locator('.dp[data-i="0"]').click();
   await page.locator('[data-act="start"]').click();
   await page.waitForSelector('#ex0');
   ok((await page.locator('#ex0 .srow[data-s="0"] .pv').textContent()).includes('60 × 8'), 'Önceki değer görünüyor: 60 × 8');
   ok(await page.locator('#ex0 .srow[data-s="0"] [data-f="kg"]').inputValue() === '62,5', 'Bench kilosu 62,5 olarak önerildi');
+  await page.locator('#ex1 [data-act="open"]').click();
   ok((await page.locator('#ex1 .sug').textContent()).includes('50 kg ile devam'), 'Row hedefe ulaşmadı, aynı kilo önerisi');
   await shot('05-oneri');
-  await page.locator('.wtop [data-act="cancel"]').click();
+  await page.locator('[data-act="cancel"]').click();
   await conf();
   ok(page.url().includes('#/bugun'), 'İptal edilen antrenman kapandı');
 
@@ -103,16 +112,20 @@ const ok = (c, m) => { if (!c) throw new Error('BAŞARISIZ: ' + m); console.log(
   await page.locator('#qp').fill('40'); await page.locator('#qc').fill('80'); await page.locator('#qf').fill('20');
   await page.locator('#qa').click();
   await page.waitForTimeout(300);
+  await page.locator('[data-act="weight"]').click();
   await page.locator('#wt').fill('79,6');
-  await page.locator('[data-act="savew"]').click();
+  await page.locator('#wsave').click();
   await page.waitForTimeout(300);
   await shot('06-beslenme');
   await page.reload();
   await page.waitForSelector('text=Öğünler');
   const nt = await page.locator('#view').innerText();
   ok(nt.includes('Tavuk göğsü (çiğ)') && nt.includes('Öğle'), 'Öğünler yenilemeden sonra duruyor');
-  ok(nt.includes('Yenen 887'), 'Toplam kalori doğru (tavuk 200 g = 227 + hızlı makro 660 = 887 kcal)');
-  ok(await page.locator('#wt').inputValue() === '79,6', 'Tartı kaydı duruyor');
+  ok(/Yenen\s+887/.test(nt), 'Toplam kalori doğru (tavuk 200 g = 227 + hızlı makro 660 = 887 kcal)');
+  ok(nt.includes('79,6 kg'), 'Tartı kaydı duruyor');
+  await page.locator('[data-act="re"]').first().click();
+  await page.waitForTimeout(300);
+  ok(/Yenen\s+1.114/.test(await page.locator('#view').innerText()), 'Son yenen besin tek dokunuşla tekrar eklendi (887 + 227)');
 
   console.log('8. Diğer ekranlar');
   for (const [h, name, sel] of [['#/ilerleme', '07-ilerleme', 'text=Haftalık antrenman'], ['#/kutuphane', '08-kutuphane', '.lib a'], ['#/kutuphane/back_squat', '09-hareket', 'text=Yapılışı'], ['#/program/A', '10-program', 'text=Hareket ekle'], ['#/hedefler', '11-hedefler', 'text=Yeniden hesapla'], ['#/menu', '12-menu', 'text=Yedekleme']]) {

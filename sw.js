@@ -1,5 +1,5 @@
 /* Form Defteri service worker: uygulama dosyalarını önbelleğe alır, internetsiz çalışır. */
-const CACHE = 'form-defteri-1.0.0';
+const CACHE = 'form-defteri-1.1.0';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/fig.css',
   'js/data.js', 'js/figures.js', 'js/store.js', 'js/app.js',

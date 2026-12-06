@@ -86,6 +86,18 @@
       <div class="t"><h1>${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ''}</div>${extra || ''}</header>`;
   }
 
+  function progSeg(on) {
+    return `<div class="seg segl" style="margin-bottom:14px"><a href="#/ilerleme" class="${on === 'ilerleme' ? 'on' : ''}">Grafikler</a><a href="#/gecmis" class="${on === 'gecmis' ? 'on' : ''}">Geçmiş</a></div>`;
+  }
+  // Alt sayfayı aşağı sürükleyerek kapatma
+  document.addEventListener('touchstart', (e) => {
+    const sh = e.target.closest('.sheet'); if (!sh || sh.scrollTop > 0) return;
+    const y0 = e.touches[0].clientY; let dy = 0;
+    const mv = (ev) => { dy = ev.touches[0].clientY - y0; if (dy > 0) { sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`; } };
+    const end = () => { sh.style.transition = ''; sh.removeEventListener('touchmove', mv); sh.removeEventListener('touchend', end); if (dy > 110) closeSheet(); else sh.style.transform = ''; };
+    sh.addEventListener('touchmove', mv, { passive: true }); sh.addEventListener('touchend', end);
+  }, { passive: true });
+
   // ---------- Ses, titreşim, ekran ----------
   let actx = null, scheduled = [];
   function audio() {
@@ -178,7 +190,7 @@
     const fn = routes[name] || renderToday;
     app.innerHTML = `<div id="view"></div>`;
     fn(parts.slice(1));
-    const tabKey = { '': 'bugun', bugun: 'bugun', ozet: 'bugun', gecmis: 'gecmis', ilerleme: 'ilerleme', beslenme: 'beslenme', besinler: 'beslenme', hedefler: 'beslenme' }[name] || 'menu';
+    const tabKey = { '': 'bugun', bugun: 'bugun', ozet: 'bugun', gecmis: 'ilerleme', ilerleme: 'ilerleme', beslenme: 'beslenme', besinler: 'beslenme', hedefler: 'beslenme' }[name] || 'menu';
     $$('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.k === tabKey));
     if (name !== 'antrenman') { $('#wfoot').innerHTML = ''; }
     window.scrollTo(0, 0);
@@ -187,6 +199,14 @@
 
   // ================= BUGÜN =================
   let pickIdx = null;
+  function ring(pct, inner, size, cls) {
+    size = size || 64;
+    const sw = size >= 100 ? 10 : 7;
+    const r = size / 2 - sw / 2 - 1, c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, pct || 0));
+    const off = c * (1 - p);
+    return `<div class="ring ${cls || ''}" style="width:${size}px;height:${size}px"><svg viewBox="0 0 ${size} ${size}"><circle class="rt" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${sw}"/>`
+      + `<circle class="rv" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${sw}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" style="--c:${c.toFixed(1)};--o:${off.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg><span>${inner || ''}</span></div>`;
+  }
   function renderToday() {
     const s = S();
     const days = s.program.days;
@@ -199,85 +219,107 @@
     let h = top('Bugün', longDate(new Date()));
     h += '<div class="stack">';
     if (s.active) {
-      h += `<div class="card hero stack"><div class="label">Devam eden antrenman</div><h2>${esc(s.active.day)} · ${esc(s.active.name)}</h2>
-        <p class="mu sm">${hm(s.active.start)} itibarıyla. ${s.active.items.reduce((n, i) => n + St.doneSets(i).length, 0)} set tamamlandı.</p>
+      const dn = s.active.items.reduce((n, i) => n + St.doneSets(i).length, 0), all = s.active.items.reduce((n, i) => n + i.sets.length, 0);
+      h += `<div class="card hero stack"><div class="label">Devam eden antrenman</div><h2 class="dname">${esc(s.active.name)}</h2>
+        <p class="mu sm">${hm(s.active.start)} itibarıyla · ${dn}/${all} set</p>
         <a class="btn pri xl" href="#/antrenman">${I.play} Devam et</a></div>`;
     } else if (day) {
       const est = Math.round(day.items.reduce((m, p) => { const e = St.ex(p.ex); return m + (e.type === 'cardio' ? p.max * 60 : p.sets * (45 + p.rest)); }, 0) / 60 / 5) * 5;
       h += `<div class="card hero"><div class="row"><div class="label grow">${pickIdx != null ? 'Seçilen antrenman' : 'Sıradaki antrenman'}</div><span class="pill">~${est} dk</span></div>
-        <h2 style="font-size:26px;margin-top:8px">${esc(day.id)} · ${esc(day.name)}</h2>${day.sub ? `<p class="mu sm">${esc(day.sub)}</p>` : ''}
-        <div class="exlist">${day.items.map((p) => { const e = St.ex(p.ex); return `<div><b>${esc(e.name)}</b><span class="mu tnum">${planTxt(p, e.type)}</span></div>`; }).join('')}</div>
+        <h2 class="dname">${esc(day.name)}</h2><p class="mu sm">${esc(day.id)} günü · ${day.items.length} hareket${day.sub ? ' · ' + esc(day.sub) : ''}</p>
+        <details class="more"><summary>Hareketleri göster</summary><div class="exlist">${day.items.map((p) => { const e = St.ex(p.ex); return `<div><b>${esc(e.name)}</b><span class="mu tnum">${planTxt(p, e.type)}</span></div>`; }).join('')}</div></details>
         <button class="btn pri xl" data-act="start" data-i="${idx}">${I.play} Antrenmanı başlat</button>
-        <div class="sp"></div><div class="row"><span class="mu sm">Başka gün:</span><div class="chips">${days.map((d, i) => `<button class="chip ${i === idx ? 'on' : ''}" data-act="pick" data-i="${i}">${esc(d.id)}</button>`).join('')}</div></div></div>`;
+        <div class="daypick">${days.map((d, i) => `<button class="dp ${i === idx ? 'on' : ''}" data-act="pick" data-i="${i}" aria-label="${esc(d.name)}">${esc(d.id)}</button>`).join('')}</div></div>`;
     } else {
       h += `<div class="card"><p>Programında gün yok.</p><div class="sp"></div><a class="btn" href="#/program">Programı düzenle</a></div>`;
     }
-    h += `<a class="card tap" href="#/ilerleme"><div class="row"><div class="grow"><div class="label">Bu hafta</div><div class="big tnum" style="margin-top:6px">${wc}<span class="mu" style="font-size:22px"> / 4</span></div></div>
-      <div class="dots">${[0, 1, 2, 3].map((i) => `<i class="${i < wc ? 'on' : ''}"></i>`).join('')}</div></div>
-      <p class="mu sm" style="margin-top:8px">${last ? 'Son antrenman: ' + longDate(last.start) + ', ' + esc(last.name) : 'Henüz kayıtlı antrenman yok.'}</p></a>`;
-    h += `<a class="card tap" href="#/beslenme"><div class="row"><div class="label grow">Beslenme</div><span class="pill ${St.dayType(today) === 'train' ? 'ac' : ''}">${St.dayType(today) === 'train' ? 'Antrenman günü' : 'Dinlenme günü'}</span></div>
-      <div class="row" style="margin:10px 0 12px"><div class="big tnum">${fmt(Math.max(0, tg.kcal - tt.kcal))}</div><div class="mu sm">kcal kaldı<br>${fmt(tt.kcal)} / ${fmt(tg.kcal)}</div></div>
-      ${macroBars(tt, tg)}</a>`;
-    if (s.sessions.length < 8) {
-      h += `<div class="card"><div class="row"><span class="acc">${I.info.replace('<svg', '<svg width="22" height="22"')}</span><h3>Dönüş dönemi</h3></div>
-        <p class="mu sm" style="margin-top:6px">İlk 2 hafta eski kilolarının yaklaşık yüzde 80'i ile çalış ve setleri tükenmeden 2 ile 3 tekrar önce bitir. Uygulama ilk antrenmandan sonra kilolarını hatırlar ve önerileri ona göre yapar.</p></div>`;
+    const left = Math.max(0, tg.kcal - tt.kcal);
+    h += `<div class="tiles"><a class="tile" href="#/ilerleme">${ring(wc / 4, `<b class="tnum">${wc}</b><small>/4</small>`, 64, 'ok')}<div><b>Bu hafta</b><small>${last ? 'Son: ' + new Date(last.start).getDate() + ' ' + AY3[new Date(last.start).getMonth()] : 'Henüz yok'}</small></div></a>
+      <a class="tile" href="#/beslenme">${ring(tt.kcal / tg.kcal, `<b class="tnum" style="font-size:13px">${Math.round((tt.kcal / tg.kcal) * 100) || 0}%</b>`, 64)}<div><b class="tnum">${fmt(left)}</b><small>kcal kaldı</small></div></a></div>`;
+    if (s.sessions.length < 8 && !s.settings.tipDone) {
+      h += `<div class="card tip"><div class="row"><span class="acc">${I.info.replace('<svg', '<svg width="22" height="22"')}</span><h3 class="grow">Dönüş dönemi</h3><button class="x" data-act="tipx" aria-label="Kapat">${I.x}</button></div>
+        <p class="mu sm" style="margin-top:6px">İlk 2 hafta eski kilolarının yaklaşık yüzde 80'iyle çalış, setleri tükenmeden 2 ile 3 tekrar önce bitir.</p></div>`;
     }
     const lb = s.settings.lastBackup;
     if (s.sessions.length && (!lb || St.daysBetween(St.dkey(lb), today) >= 14)) {
-      h += `<a class="card tap" href="#/yedek"><div class="row"><span class="acc">${I.save.replace('<svg', '<svg width="22" height="22"')}</span><div class="grow"><h3>Yedek alma zamanı</h3><p class="mu sm">${lb ? 'Son yedek ' + longDate(lb) : 'Henüz yedek almadın'}. Telefonun değişirse veri kaybolmasın.</p></div>${I.chev}</div></a>`;
+      h += `<a class="card tap row" href="#/yedek"><span class="acc">${I.save.replace('<svg', '<svg width="22" height="22"')}</span><div class="grow"><b>Yedek alma zamanı</b><p class="mu sm">${lb ? 'Son yedek ' + longDate(lb) : 'Henüz yedek almadın'}</p></div>${I.chev}</a>`;
     }
     h += '</div>';
     view().innerHTML = h;
-    view().onclick = async (e) => {
+    view().onclick = (e) => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'pick') { pickIdx = Number(b.dataset.i); renderToday(); }
-      if (b.dataset.act === 'start') { audio(); St.startWorkout(Number(b.dataset.i)); pickIdx = null; go('#/antrenman'); }
+      if (b.dataset.act === 'tipx') { s.settings.tipDone = true; save(); b.closest('.card').remove(); }
+      if (b.dataset.act === 'start') { audio(); buzz(20); St.startWorkout(Number(b.dataset.i)); pickIdx = null; openIdx = null; go('#/antrenman'); }
     };
   }
-  function macroBars(tt, tg) {
-    const row = (k, lbl, v, t) => `<div class="macro"><span>${lbl}</span><div class="bar ${k} ${v > t * 1.05 ? 'over' : ''}"><i style="width:${Math.min(100, (v / t) * 100 || 0)}%"></i></div><span class="tnum sm">${fmt(Math.round(v))} / ${t} g</span></div>`;
-    return `<div class="stack" style="gap:8px">${row('p', 'Protein', tt.p, tg.p)}${row('c', 'Karbonhidrat', tt.c, tg.c)}${row('f', 'Yağ', tt.f, tg.f)}</div>`;
+  function macroRings(tt, tg) {
+    const one = (k, lbl, v, t) => `<div class="mr ${k} ${v > t * 1.05 ? 'over' : ''}">${ring(v / t, `<b class="tnum">${fmt(Math.round(v))}</b>`, 66)}<small>${lbl}</small><small class="dim tnum">/ ${t} g</small></div>`;
+    return `<div class="mrs">${one('p', 'Protein', tt.p, tg.p)}${one('c', 'Karbonhidrat', tt.c, tg.c)}${one('f', 'Yağ', tt.f, tg.f)}</div>`;
   }
+  function macroBars(tt, tg) { return macroRings(tt, tg); }
 
   // ================= ANTRENMAN MODU =================
-  let restTimer = null, dingUntil = 0;
+  let restTimer = null, dingUntil = 0, dingTimer = null, openIdx = null;
+  const isDone = (it) => { const d = St.doneSets(it).length; return d > 0 && d === it.sets.length; };
+  const firstOpen = (a) => { const i = a.items.findIndex((it) => !isDone(it)); return i < 0 ? 0 : i; };
   function renderWorkout() {
     const a = S().active;
-    let h = `<div class="wtop"><div class="grow"><h2>${esc(a.day)} · ${esc(a.name)}</h2><div class="clock tnum" id="clock"></div></div>
-      <button class="btn sm ghost" data-act="cancel">İptal</button><button class="btn sm pri" data-act="finish">Bitir</button></div>`;
-    h += a.items.map((it, i) => `<div class="excard" id="ex${i}">${exCard(it, i)}</div>`).join('');
-    h += `<button class="btn ghost" data-act="finish">${I.check} Antrenmanı bitir</button><div style="height:150px"></div>`;
+    if (openIdx == null || openIdx >= a.items.length) openIdx = firstOpen(a);
+    let h = `<div class="wtop"><div class="row"><div class="grow"><h2>${esc(a.name)}</h2><div class="clock tnum" id="clock"></div></div>
+      <button class="btn sm pri" data-act="finish">Bitir</button></div><div class="wprog"><i id="wprog"></i></div></div>`;
+    h += a.items.map((it, i) => `<div class="excard ${i === openIdx ? 'open' : ''} ${isDone(it) ? 'done' : ''}" id="ex${i}">${i === openIdx ? exCard(it, i) : exRow(it, i)}</div>`).join('');
+    h += `<div class="stack" style="margin-top:6px"><button class="btn ghost" data-act="finish">${I.check} Antrenmanı bitir</button><button class="btn quiet" data-act="cancel">Antrenmanı iptal et</button></div><div style="height:130px"></div>`;
     view().innerHTML = h;
-    a.items.forEach((it, i) => { const d = St.doneSets(it).length; $('#ex' + i).classList.toggle('done', d > 0 && d === it.sets.length); });
     bindWorkout();
     restTick();
     clockTick();
   }
+  function exRow(it, i) {
+    const e = St.ex(it.ex), done = St.doneSets(it).length;
+    return `<button class="exrow" data-act="open"><div class="thumb sm">${Figures.svg(e, { animate: false })}</div><div class="grow"><b>${esc(e.name)}</b><small class="tnum">${planTxt(it.tgt, e.type)}</small></div>
+      <span class="cnt ${isDone(it) ? 'ok' : ''} tnum">${isDone(it) ? I.check : done + '/' + it.sets.length}</span></button>`;
+  }
   function exCard(it, i) {
     const e = St.ex(it.ex), t = it.tgt;
     const done = St.doneSets(it).length;
-    const allDone = done === it.sets.length && done > 0;
-    const card = $('#ex' + i); if (card) card.classList.toggle('done', allDone);
     const nokg = e.type === 'time' || e.type === 'cardio';
     const repLbl = e.type === 'time' ? 'Saniye' : e.type === 'cardio' ? 'Dakika' : 'Tekrar';
     const kgLbl = e.type === 'bodyweight' ? '+kg' : 'kg';
-    let h = `<button class="exhead" data-act="info" data-ex="${esc(it.ex)}"><div class="thumb">${Figures.svg(e)}</div>
+    let h = `<div class="exhead"><button class="thumb" data-act="info" data-ex="${esc(it.ex)}" aria-label="Nasıl yapılır">${Figures.svg(e)}</button>
       <div class="grow"><h3>${esc(e.name)}</h3><p class="mu sm tnum">${planTxt(t, e.type)}${t.rest ? ' · ' + restTxt(t.rest) + ' dinlenme' : ''}</p></div>
-      <span class="pill ${allDone ? 'ok' : ''} tnum">${done}/${it.sets.length}</span></button>`;
-    if (t.note) h += `<div class="note">${esc(t.note)}</div>`;
+      <span class="cnt ${isDone(it) ? 'ok' : ''} tnum">${done}/${it.sets.length}</span></div>`;
     if (it.sug) h += `<div class="sug ${it.sug.up ? 'up' : ''}">${it.sug.up ? I.trend : I.info}<span>${esc(it.sug.text)}</span></div>`;
+    if (t.note) h += `<div class="note">${esc(t.note)}</div>`;
     h += `<div class="sets"><div class="srow hd ${nokg ? 'nokg' : ''}"><span>Set</span><span>Önceki</span>${nokg ? '' : `<span>${kgLbl}</span>`}<span>${repLbl}</span><span></span></div>`;
     it.sets.forEach((st, j) => {
       const pv = it.prev[j];
       const pvTxt = pv ? (nokg ? fmt(pv.reps) + (e.type === 'time' ? ' sn' : ' dk') : (pv.kg ? fmt(pv.kg) + ' × ' : (e.type === 'bodyweight' ? 'VA × ' : '')) + fmt(pv.reps)) : '–';
-      const phReps = pv ? pv.reps : (e.type === 'time' || e.type === 'cardio' ? t.max : t.max);
+      const phReps = pv ? pv.reps : t.max;
       h += `<div class="srow ${nokg ? 'nokg' : ''} ${st.done ? 'ok' : ''}" data-s="${j}"><span class="sn">${j + 1}</span><span class="pv tnum">${pvTxt}</span>
         ${nokg ? '' : `<input class="si tnum" inputmode="decimal" enterkeyhint="next" data-f="kg" value="${st.kg != null ? fmt(st.kg) : ''}" placeholder="${pv && pv.kg ? fmt(pv.kg) : '0'}" aria-label="Set ${j + 1} kilo">`}
         <input class="si tnum" inputmode="numeric" enterkeyhint="done" data-f="reps" value="${st.reps != null ? st.reps : ''}" placeholder="${phReps}" aria-label="Set ${j + 1} ${repLbl}">
         <button class="ck" data-act="done" aria-label="Set ${j + 1} tamam">${I.check}</button></div>`;
     });
-    h += `</div><div class="setbtns"><button class="btn sm ghost" data-act="addset">${I.plus} Set ekle</button>${it.sets.length > 1 ? `<button class="btn sm ghost" data-act="delset">Son seti sil</button>` : ''}</div>`;
+    h += `</div><div class="setbtns"><button class="lnk" data-act="addset">${I.plus} Set ekle</button>${it.sets.length > 1 ? `<button class="lnk" data-act="delset">Son seti sil</button>` : ''}</div>`;
     return h;
+  }
+  function setOpen(i, scroll) {
+    const a = S().active;
+    const prev = openIdx;
+    openIdx = i;
+    if (prev != null && prev !== i && $('#ex' + prev)) { const c = $('#ex' + prev); c.classList.remove('open'); c.classList.toggle('done', isDone(a.items[prev])); c.innerHTML = exRow(a.items[prev], prev); }
+    const c = $('#ex' + i); if (!c) return;
+    c.classList.add('open'); c.innerHTML = exCard(a.items[i], i);
+    if (scroll) { const y = c.getBoundingClientRect().top + window.scrollY - 96; window.scrollTo({ top: y, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  }
+  function nextSetLabel(a) {
+    for (let i = 0; i < a.items.length; i++) {
+      const j = a.items[i].sets.findIndex((s) => !s.done);
+      if (j >= 0 && (i >= openIdx || i === openIdx)) return `${St.ex(a.items[i].ex).name} · Set ${j + 1}`;
+    }
+    const i2 = a.items.findIndex((it) => it.sets.some((s) => !s.done));
+    return i2 >= 0 ? `${St.ex(a.items[i2].ex).name}` : 'Son set bitti';
   }
   function bindWorkout() {
     const v = view();
@@ -295,6 +337,7 @@
       const a = S().active;
       const card = b.closest('.excard'); const i = card ? Number(card.id.slice(2)) : -1;
       const it = i >= 0 ? a.items[i] : null;
+      if (act === 'open') { setOpen(i, true); return; }
       if (act === 'done') {
         audio();
         const row = b.closest('.srow'); const j = Number(row.dataset.s); const st = it.sets[j];
@@ -306,17 +349,23 @@
           if (e2.type === 'weight' && !st.kg) { toast('Önce kiloyu gir.'); st.kg = null; return; }
           st.done = true;
           const nx = it.sets[j + 1];
-          if (nx && !nx.done) { if (nx.kg == null) nx.kg = st.kg; }
+          if (nx && !nx.done && nx.kg == null) nx.kg = st.kg;
           buzz(30);
-          if (it.tgt.rest > 0) startRest(it.tgt.rest, e2.name);
-        } else st.done = false;
-        save();
-        card.innerHTML = exCard(it, i);
+          save();
+          card.innerHTML = exCard(it, i);
+          if (it.tgt.rest > 0) startRest(it.tgt.rest);
+          if (isDone(it)) {
+            card.classList.add('done');
+            const nxt = a.items.findIndex((x, k) => k > i && !isDone(x));
+            const target = nxt >= 0 ? nxt : a.items.findIndex((x) => !isDone(x));
+            if (target >= 0) setTimeout(() => { if (S().active === a && openIdx === i) setOpen(target, true); if (a.rest) restTick(true); }, 420);
+          }
+        } else { st.done = false; save(); card.classList.remove('done'); card.innerHTML = exCard(it, i); }
         clockTick();
         return;
       }
-      if (act === 'addset') { const l = it.sets[it.sets.length - 1]; it.sets.push({ kg: l ? l.kg : null, reps: null, done: false }); save(); card.innerHTML = exCard(it, i); return; }
-      if (act === 'delset') { if (it.sets.length > 1) { it.sets.pop(); save(); card.innerHTML = exCard(it, i); } return; }
+      if (act === 'addset') { const l = it.sets[it.sets.length - 1]; it.sets.push({ kg: l ? l.kg : null, reps: null, done: false }); save(); card.classList.remove('done'); card.innerHTML = exCard(it, i); clockTick(); return; }
+      if (act === 'delset') { if (it.sets.length > 1) { it.sets.pop(); save(); card.innerHTML = exCard(it, i); clockTick(); } return; }
       if (act === 'info') { exInfoSheet(b.dataset.ex); return; }
       if (act === 'cancel') {
         if (await confirmBox('Antrenman iptal edilsin mi?', 'Bu antrenmanda girdiğin setler silinir.', 'İptal et', true)) {
@@ -342,21 +391,23 @@
     if (!c || !a) return;
     const s = (Date.now() - new Date(a.start)) / 1000;
     const done = a.items.reduce((n, x) => n + St.doneSets(x).length, 0), all = a.items.reduce((n, x) => n + x.sets.length, 0);
-    c.textContent = `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor((s % 3600) / 60)).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')} · ${done}/${all} set`;
+    const hh = Math.floor(s / 3600);
+    c.textContent = `${hh ? hh + ':' : ''}${String(Math.floor((s % 3600) / 60)).padStart(hh ? 2 : 1, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')} · ${done}/${all} set`;
+    const p = $('#wprog'); if (p) p.style.width = (all ? (done / all) * 100 : 0) + '%';
   }
   setInterval(() => { if (curRoute === 'workout') clockTick(); }, 1000);
 
-  function startRest(sec, name) {
+  function startRest(sec) {
     const a = S().active;
-    a.rest = { end: Date.now() + sec * 1000, total: sec, name };
+    a.rest = { end: Date.now() + sec * 1000, total: sec };
     save();
     scheduleBeeps(sec);
     dingUntil = 0;
-    restTick();
+    restTick(true);
   }
-  let dingTimer = null;
   function stopRest() { const a = S().active; if (a) a.rest = null; cancelBeeps(); clearInterval(restTimer); restTimer = null; const f = $('#wfoot'); if (f) f.innerHTML = ''; }
-  function restTick() {
+  const RC = 2 * Math.PI * 21;
+  function restTick(rebuild) {
     const f = $('#wfoot'); const a = S().active;
     if (!f || !a || curRoute !== 'workout') return;
     const r = a.rest;
@@ -367,20 +418,19 @@
       clearInterval(restTimer); restTimer = null;
       buzz([300, 150, 300, 150, 300]);
       dingUntil = Date.now() + 4000;
-      f.innerHTML = `<div class="in"><div class="rest ding"><div class="row"><div class="grow"><div class="label" style="color:#7de3b2">Dinlenme bitti</div><div class="tm">Sıradaki set</div></div><button class="btn sm" data-r="close">Tamam</button></div></div></div>`;
+      f.innerHTML = `<div class="in"><div class="rest ding"><span class="rdot">${I.check}</span><div class="grow"><div class="tm">Hazır</div><div class="xs">${esc(nextSetLabel(a))}</div></div><button class="rb" data-r="close">Tamam</button></div></div>`;
       clearTimeout(dingTimer); dingTimer = setTimeout(() => { const ff = $('#wfoot'); if (ff && S().active && !S().active.rest) ff.innerHTML = ''; }, 4000);
       return;
     }
-    if (!f.querySelector('.rest:not(.ding)')) {
+    if (rebuild || !f.querySelector('.rest:not(.ding)')) {
       clearTimeout(dingTimer);
-      f.innerHTML = `<div class="in"><div class="rest"><div class="row"><div class="grow"><div class="label">Dinlenme · ${esc(r.name || '')}</div><div class="tm tnum" id="rt"></div></div>
-        <div class="tnum mu sm" id="rtot"></div></div><div class="bar"><i id="rbar"></i></div>
-        <div class="btns3"><button class="btn sm" data-r="-15">−15 sn</button><button class="btn sm" data-r="15">+15 sn</button><button class="btn sm pri" data-r="skip">Atla</button></div></div></div>`;
+      f.innerHTML = `<div class="in"><div class="rest"><svg class="rring" viewBox="0 0 50 50"><circle class="rt" cx="25" cy="25" r="21"/><circle class="rv" id="rbar" cx="25" cy="25" r="21" stroke-dasharray="${RC.toFixed(1)}" transform="rotate(-90 25 25)"/></svg>
+        <div class="grow"><div class="tm tnum" id="rt"></div><div class="xs mu" id="rnext">Sıradaki: ${esc(nextSetLabel(a))}</div></div>
+        <button class="rb" data-r="-15" aria-label="15 saniye azalt">−15</button><button class="rb" data-r="15" aria-label="15 saniye ekle">+15</button><button class="rb pri" data-r="skip">Atla</button></div></div>`;
     }
     if (!restTimer) restTimer = setInterval(restTick, 250);
     const rt = $('#rt'); if (rt) rt.textContent = mmss(left);
-    const rb = $('#rbar'); if (rb) rb.style.width = Math.max(0, 100 - (left / r.total) * 100) + '%';
-    const tot = $('#rtot'); if (tot) tot.textContent = restTxt(r.total);
+    const rb = $('#rbar'); if (rb) rb.style.strokeDashoffset = (RC * (1 - Math.max(0, left / r.total))).toFixed(1);
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('#wfoot [data-r]'); if (!b) return;
@@ -426,7 +476,7 @@
   function renderHistory(args) {
     if (args[0]) return renderSession(args[0]);
     const ss = St.sortedSessions();
-    let h = top('Geçmiş', ss.length ? ss.length + ' antrenman' : '');
+    let h = top('İlerleme') + progSeg('gecmis');
     if (!ss.length) { view().innerHTML = h + '<div class="card empty">Henüz kayıtlı antrenman yok. İlk antrenmanını bitirdiğinde burada görünecek.</div>'; return; }
     let month = '';
     h += '<div class="stack">';
@@ -472,7 +522,7 @@
   let progEx = null;
   function renderProgress() {
     const s = S();
-    let h = top('İlerleme');
+    let h = top('İlerleme') + progSeg('ilerleme');
     const wk = St.weekCounts(12);
     h += `<div class="stack"><div class="card"><div class="row"><div class="label grow">Haftalık antrenman</div><span class="mu sm">hedef 4</span></div>
       ${barChart(wk.map((w) => w.count), wk.map((w, i) => (i % 2 === 1 || i === 11 ? St.parseKey(w.start).getDate() + ' ' + AY3[St.parseKey(w.start).getMonth()] : '')), 4)}</div>`;
@@ -520,7 +570,21 @@
 
   // ================= BESLENME =================
   let nutDate = null;
-  function renderNutrition(args) {
+  function recentFoods(limit) {
+    const out = [], seen = new Set();
+    const keys = Object.keys(S().nut.days).sort().reverse();
+    for (const k of keys) {
+      const items = S().nut.days[k].items.slice().reverse();
+      for (const it of items) {
+        if (!it.foodId || !it.g) continue;
+        if (seen.has(it.foodId) || !S().nut.foods.find((f) => f.id === it.foodId)) continue;
+        seen.add(it.foodId); out.push(it);
+        if (out.length >= limit) return out;
+      }
+    }
+    return out;
+  }
+  function renderNutrition() {
     const s = S();
     const today = St.dkey();
     if (!nutDate) nutDate = today;
@@ -533,22 +597,21 @@
       null, `<button class="iconbtn" data-act="prev" aria-label="Önceki gün">${I.left}</button><button class="iconbtn" data-act="next" aria-label="Sonraki gün" ${isToday ? 'disabled style="opacity:.3"' : ''}>${I.right}</button>`);
     h += `<div class="stack"><div class="seg"><button class="${type === 'train' ? 'on' : ''}" data-act="type" data-t="train">Antrenman günü</button><button class="${type === 'rest' ? 'on' : ''}" data-act="type" data-t="rest">Dinlenme günü</button></div>`;
     const left = tg.kcal - tt.kcal;
-    h += `<div class="card hero"><div class="row"><div class="grow"><div class="label">${left >= 0 ? 'Kalan' : 'Hedefin üstünde'}</div><div class="big tnum" style="margin-top:6px">${fmt(Math.abs(left))} <span class="mu" style="font-size:20px">kcal</span></div></div>
-      <div class="mu sm tnum" style="text-align:right">Yenen ${fmt(tt.kcal)}<br>Hedef ${fmt(tg.kcal)}</div></div>
-      <div class="bar ${tt.kcal > tg.kcal * 1.05 ? 'over' : ''}" style="margin:14px 0 16px"><i style="width:${Math.min(100, (tt.kcal / tg.kcal) * 100)}%"></i></div>${macroBars(tt, tg)}</div>`;
-    h += `<div class="btns"><button class="btn pri" data-act="add">${I.plus} Besin ekle</button><button class="btn" data-act="quick">${I.plus} Hızlı makro</button></div>`;
-    h += `<div class="card"><div class="label">Öğünler</div>${log.items.length ? `<div>${log.items.map((it) => `<div class="foodrow"><div class="grow"><b>${esc(it.name || 'Hızlı ekleme')}</b>${it.g ? ` <span class="mu sm">${fmt(it.g)} g</span>` : ''}<div class="mac tnum"><span class="p">P ${fmt(St.round1(it.p))}</span> · <span class="c">K ${fmt(St.round1(it.c))}</span> · <span class="f">Y ${fmt(St.round1(it.f))}</span> · ${fmt(St.kcal(it.p, it.c, it.f))} kcal</div></div><div class="mini"><button class="del" data-act="delitem" data-id="${it.id}" aria-label="Sil">${I.x}</button></div></div>`).join('')}</div>`
+    h += `<div class="card hero nsum"><div class="row" style="gap:18px">${ring(tt.kcal / tg.kcal, `<b class="tnum">${fmt(Math.abs(left))}</b><small>${left >= 0 ? 'kcal kaldı' : 'kcal fazla'}</small>`, 132, left < 0 ? 'over' : '')}
+      <div class="grow stack" style="gap:12px"><div class="kv2 tnum"><span class="mu">Yenen</span> <b>${fmt(tt.kcal)}</b></div><div class="kv2 tnum"><span class="mu">Hedef</span> <b>${fmt(tg.kcal)}</b></div><div class="kv2 tnum"><span class="mu">Gün</span> <b>${type === 'train' ? 'Antrenman' : 'Dinlenme'}</b></div></div></div>
+      ${macroRings(tt, tg)}</div>`;
+    const rec = isToday ? recentFoods(6) : [];
+    if (rec.length) h += `<div><div class="label" style="margin:0 0 8px">Tek dokunuşla tekrar ekle</div><div class="chips">${rec.map((r) => `<button class="chip add" data-act="re" data-f="${r.foodId}" data-g="${r.g}">${I.plus}${esc(r.name)} · ${fmt(r.g)} g</button>`).join('')}</div></div>`;
+    h += `<div class="btns"><button class="btn pri" data-act="add">${I.plus} Besin ekle</button><button class="btn" data-act="quick">Hızlı makro</button></div>`;
+    h += `<div class="card"><div class="row"><div class="label grow">Öğünler</div>${log.items.length ? `<span class="mu xs">${log.items.length} kayıt</span>` : ''}</div>${log.items.length ? `<div>${log.items.map((it) => `<div class="foodrow"><div class="grow"><b>${esc(it.name || 'Hızlı ekleme')}</b>${it.g ? ` <span class="mu sm">${fmt(it.g)} g</span>` : ''}<div class="mac tnum"><span class="p">P ${fmt(St.round1(it.p))}</span> · <span class="c">K ${fmt(St.round1(it.c))}</span> · <span class="f">Y ${fmt(St.round1(it.f))}</span> · ${fmt(St.kcal(it.p, it.c, it.f))} kcal</div></div><button class="x" data-act="delitem" data-id="${it.id}" aria-label="Sil">${I.x}</button></div>`).join('')}</div>`
       : `<p class="mu sm" style="margin-top:8px">${isToday ? 'Bugün henüz bir şey eklemedin.' : 'Bu gün için kayıt yok.'}</p>`}
-      ${!log.items.length && St.dayLog(St.addDays(k, -1)).items.length ? `<div class="sp"></div><button class="btn sm ghost" data-act="copy">Önceki günün öğünlerini kopyala</button>` : ''}</div>`;
+      ${!log.items.length && St.dayLog(St.addDays(k, -1)).items.length ? `<div class="sp"></div><button class="lnk" data-act="copy">Önceki günün öğünlerini kopyala</button>` : ''}</div>`;
     const w = s.nut.weights[k]; const av = St.weightAvg(k);
-    h += `<div class="card stack"><div class="row"><div class="label grow">Tartı ve adım</div>${av ? `<span class="pill">7 gün ort. ${fmt(av, 1)} kg</span>` : ''}</div>
-      <div class="grid2"><label class="field"><span>Sabah kilon (kg)</span><input class="inp tnum" id="wt" inputmode="decimal" value="${w ? fmt(w) : ''}" placeholder="${fmt(s.nut.profile.weight)}"></label>
-      <label class="field"><span>Adım (isteğe bağlı)</span><input class="inp tnum" id="steps" inputmode="numeric" value="${log.steps || ''}" placeholder="7500"></label></div>
-      <button class="btn" data-act="savew">Kaydet</button></div>`;
+    h += `<button class="card tap row" data-act="weight"><span class="ic2">${I.trend}</span><div class="grow"><b>Tartı ve adım</b><p class="mu sm tnum">${w ? fmt(w) + ' kg' : 'Bugünkü tartı girilmedi'}${av ? ' · 7 gün ort. ' + fmt(av, 1) + ' kg' : ''}${log.steps ? ' · ' + fmt(log.steps) + ' adım' : ''}</p></div>${I.chev}</button>`;
     const adj = St.adjustCheck();
-    if (adj.state === 'suggest') h += `<div class="card" style="border-color:#3a3020"><div class="label acc">Ayar önerisi</div><p style="margin:8px 0 12px">${esc(adj.text)}</p><div class="btns"><button class="btn ghost" data-act="snooze">Şimdilik değil</button><button class="btn pri" data-act="apply" data-d="${adj.delta}">Uygula</button></div></div>`;
-    else if (adj.state === 'ok') h += `<div class="card"><div class="label ok">İlerleme kontrolü</div><p class="sm" style="margin-top:6px">${esc(adj.text)}</p><div class="sp"></div><button class="btn sm ghost" data-act="okadj">Anladım</button></div>`;
-    else if (adj.state === 'data') h += `<div class="card"><div class="label">İlerleme kontrolü</div><p class="mu sm" style="margin-top:6px">${esc(adj.need)}</p></div>`;
+    if (adj.state === 'suggest') h += `<div class="card warm"><div class="label acc">Ayar önerisi</div><p style="margin:8px 0 12px">${esc(adj.text)}</p><div class="btns"><button class="btn ghost" data-act="snooze">Şimdilik değil</button><button class="btn pri" data-act="apply" data-d="${adj.delta}">Uygula</button></div></div>`;
+    else if (adj.state === 'ok') h += `<div class="card"><div class="label ok">İlerleme kontrolü</div><p class="sm" style="margin-top:6px">${esc(adj.text)}</p><div class="sp"></div><button class="lnk" data-act="okadj">Anladım</button></div>`;
+    else if (adj.state === 'data') h += `<p class="mu xs center">${esc(adj.need)}</p>`;
     else h += `<p class="mu xs center">Kalori ayar önerisi ${adj.days} gün sonra, tartı ortalamalarına göre yapılacak.</p>`;
     h += `<div class="card list" style="padding:0 16px"><a class="li" href="#/besinler"><span class="ic">${I.apple}</span><div class="grow"><b>Besinlerim</b><p class="mu sm">${s.nut.foods.length} besin</p></div><span class="chev">${I.chev}</span></a>
       <a class="li" href="#/hedefler"><span class="ic">${I.target}</span><div class="grow"><b>Makro hedefleri</b><p class="mu sm tnum">Antrenman ${fmt(St.kcal(s.nut.targets.train.p, s.nut.targets.train.c, s.nut.targets.train.f))} · Dinlenme ${fmt(St.kcal(s.nut.targets.rest.p, s.nut.targets.rest.c, s.nut.targets.rest.f))} kcal</p></div><span class="chev">${I.chev}</span></a></div>`;
@@ -562,19 +625,31 @@
       if (act === 'type') { St.setDayType(k, b.dataset.t); save(); renderNutrition(); }
       if (act === 'add') addFoodSheet(k);
       if (act === 'quick') quickSheet(k);
+      if (act === 'weight') weightSheet(k);
+      if (act === 're') {
+        const f = s.nut.foods.find((x) => x.id === b.dataset.f); const g = Number(b.dataset.g);
+        if (f) { St.addFoodEntry(k, Object.assign({ name: f.name, g, foodId: f.id }, St.foodMacros(f, g))); buzz(15); toast(`${f.name} eklendi`); renderNutrition(); }
+      }
       if (act === 'delitem') { const d = St.ensureDay(k); d.items = d.items.filter((x) => x.id !== b.dataset.id); save(); renderNutrition(); }
       if (act === 'copy') { const src = St.dayLog(St.addDays(k, -1)).items; src.forEach((x) => St.addFoodEntry(k, { name: x.name, g: x.g, p: x.p, c: x.c, f: x.f, foodId: x.foodId })); toast(src.length + ' öğe kopyalandı'); renderNutrition(); }
-      if (act === 'savew') {
-        const wv = num($('#wt').value), sv = num($('#steps').value);
-        if (wv != null && (wv < 30 || wv > 300)) { toast('Kilo değeri geçersiz görünüyor.'); return; }
-        if (wv != null) s.nut.weights[k] = wv; else delete s.nut.weights[k];
-        St.ensureDay(k).steps = sv != null ? Math.round(sv) : null;
-        if (wv != null && k === today) s.nut.profile.weight = wv;
-        save(); toast('Kaydedildi'); renderNutrition();
-      }
       if (act === 'apply') { St.applyAdjust(Number(b.dataset.d)); toast('Hedefler güncellendi'); renderNutrition(); }
       if (act === 'snooze') { s.nut.snooze = today; save(); renderNutrition(); }
       if (act === 'okadj') { s.nut.lastAdjust = today; save(); renderNutrition(); }
+    };
+  }
+  function weightSheet(k) {
+    const s = S(); const w = s.nut.weights[k]; const log = St.dayLog(k);
+    const sh = sheet(`<h2>Tartı ve adım</h2><p class="mu sm">Her sabah, tuvaletten sonra ve kahvaltıdan önce tartıl. Uygulama 7 günlük ortalamaya bakar.</p>
+      <div class="grid2"><label class="field"><span>Kilo (kg)</span><input class="inp tnum" id="wt" inputmode="decimal" value="${w ? fmt(w) : ''}" placeholder="${fmt(s.nut.profile.weight)}"></label>
+      <label class="field"><span>Adım (isteğe bağlı)</span><input class="inp tnum" id="steps" inputmode="numeric" value="${log.steps || ''}" placeholder="7500"></label></div>
+      <button class="btn pri" id="wsave">Kaydet</button>`);
+    $('#wsave', sh).onclick = () => {
+      const wv = num($('#wt', sh).value), sv = num($('#steps', sh).value);
+      if (wv != null && (wv < 30 || wv > 300)) { toast('Kilo değeri geçersiz görünüyor.'); return; }
+      if (wv != null) s.nut.weights[k] = wv; else delete s.nut.weights[k];
+      St.ensureDay(k).steps = sv != null ? Math.round(sv) : null;
+      if (wv != null && k === St.dkey()) s.nut.profile.weight = wv;
+      save(); closeSheet(); toast('Kaydedildi'); renderNutrition();
     };
   }
   function addFoodSheet(k) {
@@ -611,7 +686,7 @@
       const g = num($('#fg', sh).value);
       if (!g || g <= 0) { toast('Miktar gir.'); return; }
       St.addFoodEntry(k, Object.assign({ name: f.name, g, foodId: f.id }, St.foodMacros(f, g)));
-      closeSheet(); toast('Eklendi'); renderNutrition();
+      buzz(15); closeSheet(); toast('Eklendi'); renderNutrition();
     };
   }
   function quickSheet(k) {
@@ -706,7 +781,6 @@
     view().innerHTML = top('Menü') + `<div class="stack"><div class="card list" style="padding:0 16px">
       ${it('#/kutuphane', I.book, 'Egzersiz kütüphanesi', St.allEx().length + ' hareket, çizim ve yapılış')}
       ${it('#/program', I.list, 'Programı düzenle', S().program.days.length + ' gün')}
-      ${it('#/gecmis', I.hist, 'Geçmiş', S().sessions.length + ' antrenman')}
       ${it('#/besinler', I.apple, 'Besinlerim', S().nut.foods.length + ' besin')}
       ${it('#/hedefler', I.target, 'Makro hedefleri', 'Antrenman ve dinlenme günü')}</div>
       <div class="card list" style="padding:0 16px">${it('#/yedek', I.save, 'Yedekleme', 'Dosyaya aktar ve geri yükle')}${it('#/ayarlar', I.gear, 'Ayarlar', 'Ses, titreşim, ekran')}${it('#/hakkinda', I.info, 'Hakkında', 'Sürüm ve lisanslar')}</div></div>`;
@@ -936,7 +1010,7 @@
 
   // ---------- Başlat ----------
   document.body.insertAdjacentHTML('beforeend', `<nav class="tabs"><div class="in">
-    <a href="#/bugun" data-k="bugun">${I.home}<span>Bugün</span></a><a href="#/gecmis" data-k="gecmis">${I.hist}<span>Geçmiş</span></a>
+    <a href="#/bugun" data-k="bugun">${I.home}<span>Bugün</span></a>
     <a href="#/ilerleme" data-k="ilerleme">${I.chart}<span>İlerleme</span></a><a href="#/beslenme" data-k="beslenme">${I.food}<span>Beslenme</span></a>
     <a href="#/menu" data-k="menu">${I.menu}<span>Menü</span></a></div></nav><div id="wfoot" class="wfoot"></div><div id="toast" class="toast" role="status"></div>`);
   document.addEventListener('click', (e) => { const t = e.target.closest('.tabs a'); if (t && t.dataset.k === 'beslenme') nutDate = null; });
