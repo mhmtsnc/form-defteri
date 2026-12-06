@@ -22,6 +22,14 @@ const ok = (c, m) => { if (!c) throw new Error('BAŞARISIZ: ' + m); console.log(
   await page.goto(URL);
   await page.waitForSelector('text=Sıradaki antrenman');
   ok(await page.locator('.dname:has-text("Üst Vücut 1")').count() === 1, 'Bugün ekranında A günü sırada');
+  await page.locator('[data-act="start"]').click(); await page.waitForSelector('#ex0');
+  await page.goto(URL + '#/bugun'); await page.waitForSelector('[data-act="switch"]');
+  await page.locator('[data-act="switch"][data-i="1"]').click();
+  ok((await page.locator('.hero .dname').textContent()).includes('Alt Vücut 1'), 'Başlamış ama set yapılmamış antrenman başka güne çevrildi');
+  await page.locator('[data-act="switch"][data-i="0"]').click();
+  await page.goto(URL + '#/antrenman'); await page.waitForSelector('#ex0');
+  await page.locator('[data-act="cancel"]').click(); await conf();
+  await page.waitForSelector('[data-act="start"]');
   await shot('01-bugun');
 
   console.log('2. Antrenman: A günü');
@@ -84,7 +92,12 @@ const ok = (c, m) => { if (!c) throw new Error('BAŞARISIZ: ' + m); console.log(
   await page.goto(URL + '#/bugun');
   await page.waitForSelector('text=Sıradaki antrenman');
   ok(await page.locator('.dname:has-text("Alt Vücut 1")').count() === 1, 'Sıradaki antrenman B oldu');
-  await page.locator('.dp[data-i="0"]').click();
+  ok(await page.locator('.dcard.on:has-text("Alt Vücut 1")').count() === 1, 'Gün seçicide sıradaki gün (B) seçili');
+  await page.locator('.dcard[data-i="2"]').click();
+  ok((await page.locator('.dname').textContent()).includes('Üst Vücut 2'), 'Gün seçiciyle C gününe geçildi');
+  await page.reload(); await page.waitForSelector('.dcards');
+  ok((await page.locator('.dname').textContent()).includes('Üst Vücut 2'), 'Seçilen gün yenilemeden sonra da duruyor');
+  await page.locator('.dcard[data-i="0"]').click();
   await page.locator('[data-act="start"]').click();
   await page.waitForSelector('#ex0');
   ok((await page.locator('#ex0 .srow[data-s="0"] .pv').textContent()).includes('60 × 8'), 'Önceki değer görünüyor: 60 × 8');

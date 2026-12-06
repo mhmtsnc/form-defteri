@@ -213,9 +213,13 @@
   function renderToday() {
     const s = S();
     const days = s.program.days;
-    const idx = pickIdx != null && days[pickIdx] ? pickIdx : Math.min(s.settings.nextIdx, days.length - 1);
-    const day = days[idx];
     const today = St.dkey();
+    const pk = s.settings.pick && s.settings.pick.d === today && days[s.settings.pick.i] ? s.settings.pick.i : null;
+    if (pickIdx == null) pickIdx = pk;
+    const nextI = Math.min(s.settings.nextIdx, days.length - 1);
+    const idx = pickIdx != null && days[pickIdx] ? pickIdx : nextI;
+    const day = days[idx];
+    const dayCards = (cur, act) => `<div class="dcards" role="radiogroup" aria-label="Antrenman günü">${days.map((d, i) => `<button class="dcard ${i === cur ? 'on' : ''}" role="radio" aria-checked="${i === cur}" data-act="${act}" data-i="${i}"><b>${esc(d.id)}</b><span>${esc(d.name)}</span>${i === nextI ? '<small>Sıradaki</small>' : '<small>&nbsp;</small>'}</button>`).join('')}</div>`;
     const wc = St.weekCounts(1)[0].count;
     const last = St.sortedSessions()[0];
     const tg = St.target(today), tt = St.totals(today);
@@ -225,14 +229,15 @@
       const dn = s.active.items.reduce((n, i) => n + St.doneSets(i).length, 0), all = s.active.items.reduce((n, i) => n + i.sets.length, 0);
       h += `<div class="card hero stack"><div class="label">Devam eden antrenman</div><h2 class="dname">${esc(s.active.name)}</h2>
         <p class="mu sm">${hm(s.active.start)} itibarıyla · ${dn}/${all} set</p>
-        <a class="btn pri xl" href="#/antrenman">${I.play} Devam et</a></div>`;
+        <a class="btn pri xl" href="#/antrenman">${I.play} Devam et</a>
+        ${dn === 0 && s.active.dayIdx >= 0 ? `<div><div class="label" style="margin-bottom:8px">Yanlış gün mü? Başka güne geç</div>${dayCards(s.active.dayIdx, 'switch')}</div>` : ''}</div>`;
     } else if (day) {
       const est = Math.round(day.items.reduce((m, p) => { const e = St.ex(p.ex); return m + (e.type === 'cardio' ? p.max * 60 : p.sets * (45 + p.rest)); }, 0) / 60 / 5) * 5;
-      h += `<div class="card hero"><div class="row"><div class="label grow">${pickIdx != null ? 'Seçilen antrenman' : 'Sıradaki antrenman'}</div><span class="pill">~${est} dk</span></div>
+      h += `<div class="card hero"><div class="label" style="margin-bottom:10px">Bugün hangi antrenman?</div>${dayCards(idx, 'pick')}
+        <div class="row" style="margin-top:14px"><div class="label grow">${idx === nextI ? 'Sıradaki antrenman' : 'Seçtiğin antrenman'}</div><span class="pill">~${est} dk</span></div>
         <h2 class="dname">${esc(day.name)}</h2><p class="mu sm">${esc(day.id)} günü · ${day.items.length} hareket${day.sub ? ' · ' + esc(day.sub) : ''}</p>
         <details class="more"><summary>Hareketleri göster</summary><div class="exlist">${day.items.map((p) => { const e = St.ex(p.ex); return `<div><b>${esc(e.name)}</b><span class="mu tnum">${planTxt(p, e.type)}</span></div>`; }).join('')}</div></details>
         <button class="btn pri xl" data-act="start" data-i="${idx}">${I.play} Antrenmanı başlat</button>
-        <div class="daypick">${days.map((d, i) => `<button class="dp ${i === idx ? 'on' : ''}" data-act="pick" data-i="${i}" aria-label="${esc(d.name)}">${esc(d.id)}</button>`).join('')}</div>
         <div class="center"><button class="lnk" data-act="free">${I.plus} Serbest antrenman</button></div></div>`;
     } else {
       h += `<div class="card"><p>Programında gün yok.</p><div class="sp"></div><a class="btn" href="#/program">Programı düzenle</a></div>`;
@@ -253,9 +258,10 @@
     view().innerHTML = h;
     view().onclick = (e) => {
       const b = e.target.closest('[data-act]'); if (!b) return;
-      if (b.dataset.act === 'pick') { pickIdx = Number(b.dataset.i); renderToday(); }
+      if (b.dataset.act === 'pick') { pickIdx = Number(b.dataset.i); s.settings.pick = { i: pickIdx, d: today }; save(); buzz(10); renderToday(); }
+      if (b.dataset.act === 'switch') { const i = Number(b.dataset.i); if (i !== s.active.dayIdx) { St.startWorkout(i); openIdx = null; toast(`${days[i].name} başlatıldı`); renderToday(); } }
       if (b.dataset.act === 'tipx') { s.settings.tipDone = true; save(); b.closest('.card').remove(); }
-      if (b.dataset.act === 'start') { audio(); buzz(20); St.startWorkout(Number(b.dataset.i)); pickIdx = null; openIdx = null; go('#/antrenman'); }
+      if (b.dataset.act === 'start') { audio(); buzz(20); St.startWorkout(Number(b.dataset.i)); pickIdx = null; s.settings.pick = null; save(); openIdx = null; go('#/antrenman'); }
       if (b.dataset.act === 'free') { audio(); St.startWorkout(-1); pickIdx = null; openIdx = null; go('#/antrenman'); }
     };
   }

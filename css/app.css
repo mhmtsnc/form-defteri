@@ -321,3 +321,14 @@ details.more .exlist{margin:6px 0 0}
 .cam video{width:100%;height:100%;object-fit:cover;display:block}
 .cam .aim{position:absolute;left:12%;right:12%;top:32%;bottom:32%;border:3px solid var(--ac);border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
 .excard .exhead .x{margin-left:-6px}
+
+/* ---------- 1.2.1: gün seçici ---------- */
+.dcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px}
+.dcard{border:0;border-radius:16px;background:var(--s2);padding:10px 6px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--mu);min-height:84px;transition:transform .12s,background-color .2s}
+.dcard b{font-size:22px;font-weight:800;color:var(--tx);line-height:1.1}
+.dcard span{font-size:12px;line-height:1.2;text-align:center}
+.dcard small{font-size:10.5px;font-weight:700;color:var(--ac2);text-transform:uppercase;letter-spacing:.04em}
+.dcard.on{background:var(--ac);color:#3a2604}
+.dcard.on b{color:var(--ac-tx)}
+.dcard.on small{color:#3a2604}
+.dcard:active{transform:scale(.96)}
